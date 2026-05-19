@@ -13,10 +13,14 @@ export type Action = 'view' | 'create' | 'edit' | 'delete' | 'approve';
 export const DEFAULT_PERMISSIONS: Record<string, string[]> = {
   portaria:    ['lotes:view', 'lotes:create', 'lotes:edit'],
   balanca:     ['lotes:view', 'lotes:edit', 'lotes:approve'],
-  laboratorio: ['lotes:view', 'analises:view', 'analises:create', 'analises:edit', 'analises:approve'],
+  laboratorio: ['lotes:view', 'analises:view', 'analises:create', 'analises:edit', 'analises:approve',
+                'reanalises:view', 'reanalises:create', 'reanalises:edit'],
   comercial:   ['lotes:view', 'lotes:edit', 'lotes:approve'],
-  producao:    ['lotes:view', 'reatores:view', 'reatores:edit', 'tanque_pulmao:view'],
-  descanso:    ['lotes:view', 'tanque_pulmao:view'],
+  producao:    ['lotes:view', 'reatores:view', 'reatores:edit', 'tanque_pulmao:view',
+                'bateladas:view', 'bateladas:create', 'bateladas:edit',
+                'ciclos:view', 'ciclos:create', 'ciclos:edit',
+                'descanso:view', 'descanso:edit'],
+  descanso:    ['lotes:view', 'tanque_pulmao:view', 'descanso:view', 'descanso:edit'],
   tridecanter: ['lotes:view', 'reatores:view', 'reatores:edit'],
   estoque:     ['lotes:view', 'tanque_pulmao:view'],
   gerencia:    ['lotes:view', 'lotes:create', 'lotes:edit', 'lotes:delete', 'lotes:approve',
@@ -24,6 +28,10 @@ export const DEFAULT_PERMISSIONS: Record<string, string[]> = {
                 'reatores:view', 'reatores:edit',
                 'laudos:view', 'laudos:create', 'laudos:edit',
                 'tanque_pulmao:view',
+                'bateladas:view', 'bateladas:create', 'bateladas:edit',
+                'ciclos:view', 'ciclos:create', 'ciclos:edit',
+                'reanalises:view', 'reanalises:create', 'reanalises:edit',
+                'descanso:view', 'descanso:edit',
                 'admin:view', 'admin:manage_users'],
 };
 

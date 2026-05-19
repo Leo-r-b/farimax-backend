@@ -428,6 +428,138 @@ function createTables(db: SqlJsDatabase) {
   db.run(`CREATE INDEX IF NOT EXISTS idx_reatores_lot_id ON reatores(lot_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_chat_participants_user_id ON chat_participants(user_id)`);
 
+  // ─── Production batch system tables ─────────────────────────────────────────
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS reactor_batches (
+      id TEXT PRIMARY KEY,
+      reactor_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'vazio',
+      total_quantity REAL DEFAULT 0,
+      theoretical_agt REAL DEFAULT 0,
+      current_ph REAL,
+      ph_target REAL DEFAULT 2.0,
+      acidification_status TEXT DEFAULT 'none',
+      current_temperature REAL DEFAULT 25,
+      created_at TEXT DEFAULT (datetime('now')),
+      completed_at TEXT,
+      sent_to_rest_at TEXT,
+      created_by TEXT DEFAULT ''
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS reactor_batch_sources (
+      id TEXT PRIMARY KEY,
+      batch_id TEXT NOT NULL,
+      source_type TEXT NOT NULL,
+      lot_id TEXT,
+      tanque_pulmao_movement_id TEXT,
+      quantity REAL NOT NULL DEFAULT 0,
+      agt_percentual REAL DEFAULT 0,
+      potential_acid REAL DEFAULT 0,
+      created_at TEXT DEFAULT (datetime('now'))
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS tank_pulmao_entries (
+      id TEXT PRIMARY KEY,
+      lot_id TEXT NOT NULL,
+      quantity REAL NOT NULL,
+      agt_percentual REAL NOT NULL,
+      potential_acid REAL DEFAULT 0,
+      entry_date TEXT,
+      created_by TEXT DEFAULT '',
+      status TEXT DEFAULT 'pendente',
+      created_at TEXT DEFAULT (datetime('now'))
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS tank_pulmao_movements (
+      id TEXT PRIMARY KEY,
+      type TEXT NOT NULL,
+      quantity REAL NOT NULL,
+      agt_average_used REAL DEFAULT 0,
+      potential_acid REAL DEFAULT 0,
+      destination_reactor_id TEXT,
+      destination_batch_id TEXT,
+      before_stock REAL DEFAULT 0,
+      after_stock REAL DEFAULT 0,
+      before_agt_average REAL DEFAULT 0,
+      after_agt_average REAL DEFAULT 0,
+      created_at TEXT DEFAULT (datetime('now')),
+      created_by TEXT DEFAULT ''
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS reactor_reanalysis_requests (
+      id TEXT PRIMARY KEY,
+      batch_id TEXT NOT NULL,
+      reactor_id TEXT NOT NULL,
+      status TEXT DEFAULT 'pendente',
+      requested_by TEXT DEFAULT '',
+      requested_at TEXT DEFAULT (datetime('now')),
+      answered_by TEXT,
+      answered_at TEXT,
+      ph_measured REAL,
+      acidification_minutes INTEGER,
+      observation TEXT DEFAULT ''
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS acidification_cycles (
+      id TEXT PRIMARY KEY,
+      batch_id TEXT NOT NULL,
+      cycle_number INTEGER DEFAULT 1,
+      ph_before REAL,
+      acidification_minutes INTEGER,
+      min_temperature_required REAL DEFAULT 80,
+      temperature_at_start REAL,
+      started_at TEXT,
+      finished_at TEXT,
+      started_by TEXT DEFAULT '',
+      ph_after REAL,
+      analyst_id TEXT DEFAULT '',
+      status TEXT DEFAULT 'aguardando_pH',
+      observation TEXT DEFAULT ''
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS rest_tank_batches (
+      id TEXT PRIMARY KEY,
+      source_reactor_id TEXT NOT NULL,
+      source_batch_id TEXT NOT NULL,
+      quantity REAL NOT NULL,
+      agt_percentual REAL,
+      ph_final REAL,
+      started_at TEXT DEFAULT (datetime('now')),
+      expected_finish_at TEXT,
+      finished_at TEXT,
+      status TEXT DEFAULT 'em_descanso',
+      created_by TEXT DEFAULT ''
+    )
+  `);
+
+  // ─── Production batch indexes ───────────────────────────────────────────────
+
+  db.run(`CREATE INDEX IF NOT EXISTS idx_reactor_batches_reactor ON reactor_batches(reactor_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_reactor_batches_status ON reactor_batches(status)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_reactor_batch_sources_batch ON reactor_batch_sources(batch_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_tank_pulmao_entries_lot ON tank_pulmao_entries(lot_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_tank_pulmao_entries_status ON tank_pulmao_entries(status)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_tank_pulmao_movements_type ON tank_pulmao_movements(type)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_reactor_reanalysis_batch ON reactor_reanalysis_requests(batch_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_reactor_reanalysis_status ON reactor_reanalysis_requests(status)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_acidification_cycles_batch ON acidification_cycles(batch_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_acidification_cycles_status ON acidification_cycles(status)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_rest_tank_batches_status ON rest_tank_batches(status)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_rest_tank_batches_source_reactor ON rest_tank_batches(source_reactor_id)`);
+
   // Logical partition views: Active (today) vs Historical (past)
   db.run(`CREATE VIEW IF NOT EXISTS v_lotes_ativos AS
     SELECT * FROM lotes WHERE DATE(created_at) = DATE('now', 'localtime')`);
@@ -799,6 +931,140 @@ export function rowToProcessoLog(row: any) {
     operador: row.operador ?? undefined,
     timestamp: row.timestamp,
   };
+}
+
+export function rowToReactorBatch(row: any): any {
+  return {
+    id: row.id,
+    reactorId: row.reactor_id,
+    status: row.status,
+    totalQuantity: row.total_quantity,
+    theoreticalAgt: row.theoretical_agt,
+    currentPh: row.current_ph ?? undefined,
+    phTarget: row.ph_target ?? 2.0,
+    acidificationStatus: row.acidification_status ?? 'none',
+    currentTemperature: row.current_temperature ?? 25,
+    createdAt: row.created_at,
+    completedAt: row.completed_at ?? undefined,
+    sentToRestAt: row.sent_to_rest_at ?? undefined,
+    createdBy: row.created_by ?? '',
+    sources: [] as any[],
+  };
+}
+
+export function rowToReactorBatchSource(row: any) {
+  return {
+    id: row.id,
+    batchId: row.batch_id,
+    sourceType: row.source_type,
+    lotId: row.lot_id ?? undefined,
+    tanquePulmaoMovementId: row.tanque_pulmao_movement_id ?? undefined,
+    quantity: row.quantity,
+    agtPercentual: row.agt_percentual ?? 0,
+    potentialAcid: row.potential_acid ?? 0,
+    createdAt: row.created_at,
+  };
+}
+
+export function rowToTankPulmaoEntry(row: any) {
+  return {
+    id: row.id,
+    lotId: row.lot_id,
+    quantity: row.quantity,
+    agtPercentual: row.agt_percentual,
+    potentialAcid: row.potential_acid ?? 0,
+    entryDate: row.entry_date ?? undefined,
+    createdBy: row.created_by ?? '',
+    status: row.status ?? 'pendente',
+    createdAt: row.created_at,
+  };
+}
+
+export function rowToTankPulmaoMovement(row: any) {
+  return {
+    id: row.id,
+    type: row.type,
+    quantity: row.quantity,
+    agtAverageUsed: row.agt_average_used ?? 0,
+    potentialAcid: row.potential_acid ?? 0,
+    destinationReactorId: row.destination_reactor_id ?? undefined,
+    destinationBatchId: row.destination_batch_id ?? undefined,
+    beforeStock: row.before_stock ?? 0,
+    afterStock: row.after_stock ?? 0,
+    beforeAgtAverage: row.before_agt_average ?? 0,
+    afterAgtAverage: row.after_agt_average ?? 0,
+    createdAt: row.created_at,
+    createdBy: row.created_by ?? '',
+  };
+}
+
+export function rowToReanalysisRequest(row: any) {
+  return {
+    id: row.id,
+    batchId: row.batch_id,
+    reactorId: row.reactor_id,
+    status: row.status ?? 'pendente',
+    requestedBy: row.requested_by ?? '',
+    requestedAt: row.requested_at,
+    answeredBy: row.answered_by ?? undefined,
+    answeredAt: row.answered_at ?? undefined,
+    phMeasured: row.ph_measured ?? undefined,
+    acidificationMinutes: row.acidification_minutes ?? undefined,
+    observation: row.observation ?? '',
+  };
+}
+
+export function rowToAcidificationCycle(row: any) {
+  return {
+    id: row.id,
+    batchId: row.batch_id,
+    cycleNumber: row.cycle_number ?? 1,
+    phBefore: row.ph_before ?? undefined,
+    acidificationMinutes: row.acidification_minutes ?? undefined,
+    minTemperatureRequired: row.min_temperature_required ?? 80,
+    temperatureAtStart: row.temperature_at_start ?? undefined,
+    startedAt: row.started_at ?? undefined,
+    finishedAt: row.finished_at ?? undefined,
+    startedBy: row.started_by ?? '',
+    phAfter: row.ph_after ?? undefined,
+    analystId: row.analyst_id ?? '',
+    status: row.status ?? 'aguardando_pH',
+    observation: row.observation ?? '',
+  };
+}
+
+export function rowToRestTankBatch(row: any) {
+  return {
+    id: row.id,
+    sourceReactorId: row.source_reactor_id,
+    sourceBatchId: row.source_batch_id,
+    quantity: row.quantity,
+    agtPercentual: row.agt_percentual ?? undefined,
+    phFinal: row.ph_final ?? undefined,
+    startedAt: row.started_at,
+    expectedFinishAt: row.expected_finish_at ?? undefined,
+    finishedAt: row.finished_at ?? undefined,
+    status: row.status ?? 'em_descanso',
+    createdBy: row.created_by ?? '',
+  };
+}
+
+// ─── Tank Pulmão composition helper ────────────────────────────────────────
+
+export function getTankPulmaoComposition() {
+  const entries = queryAll(
+    `SELECT * FROM tank_pulmao_entries WHERE status = 'confirmada' ORDER BY created_at ASC`
+  );
+  let totalQuantity = 0;
+  let weightedAgtSum = 0;
+  const composition = entries.map((row: any) => {
+    const entry = rowToTankPulmaoEntry(row);
+    totalQuantity += entry.quantity;
+    weightedAgtSum += entry.quantity * entry.agtPercentual;
+    return entry;
+  });
+  const agtAverage = totalQuantity > 0 ? weightedAgtSum / totalQuantity : 0;
+  return { entries: composition, totalQuantity, agtAverage };
 }
 
 // ─── Notification helpers ───

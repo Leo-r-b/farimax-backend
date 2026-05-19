@@ -116,6 +116,65 @@ export function seed(force = false) {
       [l.id, l.nodeId, l.lotId, l.umidadeImpureza, l.cor, l.agt, l.phProduto, l.sabao, l.claridade, l.rendimento, l.pesoFinal, l.resultado, l.dataLaudo, l.analista, l.nrLaudo]);
   }
 
+  // ─── Production batch seed data ──────────────────────────────────────────
+
+  const batchSources: any[] = [
+    { id: 'rbs1', batchId: 'rb1', sourceType: 'truck_lot', lotId: 'LOT-2026-105', quantity: 15000, agtPercentual: 99.5, potentialAcid: 1.9 },
+  ];
+  for (const s of batchSources) {
+    run(`INSERT INTO reactor_batch_sources (id, batch_id, source_type, lot_id, quantity, agt_percentual, potential_acid)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [s.id, s.batchId, s.sourceType, s.lotId, s.quantity, s.agtPercentual, s.potentialAcid]);
+  }
+
+  const batches: any[] = [
+    { id: 'rb1', reactorId: 'r1', status: 'acidificando', totalQuantity: 15000, theoreticalAgt: 99.5, currentPh: 1.75, phTarget: 2.0, acidificationStatus: 'in_progress', currentTemperature: 78, createdBy: 'operador' },
+    { id: 'rb2', reactorId: 'r2', status: 'ph_check', totalQuantity: 20200, theoreticalAgt: 98.0, currentPh: 1.85, phTarget: 2.0, acidificationStatus: 'complete', currentTemperature: 82, createdBy: 'operador' },
+  ];
+  for (const b of batches) {
+    run(`INSERT INTO reactor_batches (id, reactor_id, status, total_quantity, theoretical_agt, current_ph, ph_target, acidification_status, current_temperature, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [b.id, b.reactorId, b.status, b.totalQuantity, b.theoreticalAgt, b.currentPh, b.phTarget, b.acidificationStatus, b.currentTemperature, b.createdBy]);
+  }
+
+  const tankEntries: any[] = [
+    { id: 'tpe1', lotId: 'LOT-2026-108', quantity: 5000, agtPercentual: 99, potentialAcid: 1.8, entryDate: '2026-05-11T14:00:00', createdBy: 'operador', status: 'confirmada' },
+    { id: 'tpe2', lotId: 'LOT-2026-107', quantity: 7500, agtPercentual: 97, potentialAcid: 1.9, entryDate: '2026-05-12T06:45:00', createdBy: 'operador', status: 'confirmada' },
+  ];
+  for (const e of tankEntries) {
+    run(`INSERT INTO tank_pulmao_entries (id, lot_id, quantity, agt_percentual, potential_acid, entry_date, created_by, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [e.id, e.lotId, e.quantity, e.agtPercentual, e.potentialAcid, e.entryDate, e.createdBy, e.status]);
+  }
+
+  const tankMovements: any[] = [
+    { id: 'tpm1', type: 'entry', quantity: 5000, agtAverageUsed: 99, potentialAcid: 1.8, beforeStock: 0, afterStock: 5000, beforeAgtAverage: 0, afterAgtAverage: 99, createdBy: 'operador' },
+    { id: 'tpm2', type: 'entry', quantity: 7500, agtAverageUsed: 97, potentialAcid: 1.9, beforeStock: 5000, afterStock: 12500, beforeAgtAverage: 99, afterAgtAverage: 97.8, createdBy: 'operador' },
+  ];
+  for (const m of tankMovements) {
+    run(`INSERT INTO tank_pulmao_movements (id, type, quantity, agt_average_used, potential_acid, before_stock, after_stock, before_agt_average, after_agt_average, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [m.id, m.type, m.quantity, m.agtAverageUsed, m.potentialAcid, m.beforeStock, m.afterStock, m.beforeAgtAverage, m.afterAgtAverage, m.createdBy]);
+  }
+
+  const acidCycles: any[] = [
+    { id: 'ac1', batchId: 'rb1', cycleNumber: 1, phBefore: 7.0, acidificationMinutes: 20, minTemperatureRequired: 80, temperatureAtStart: 78, startedAt: '2026-05-14T09:00:00', finishedAt: '2026-05-14T09:20:00', startedBy: 'operador', phAfter: 1.75, analystId: 'laboratorio', status: 'ph_aprovado', observation: '' },
+  ];
+  for (const c of acidCycles) {
+    run(`INSERT INTO acidification_cycles (id, batch_id, cycle_number, ph_before, acidification_minutes, min_temperature_required, temperature_at_start, started_at, finished_at, started_by, ph_after, analyst_id, status, observation)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [c.id, c.batchId, c.cycleNumber, c.phBefore, c.acidificationMinutes, c.minTemperatureRequired, c.temperatureAtStart, c.startedAt, c.finishedAt, c.startedBy, c.phAfter, c.analystId, c.status, c.observation]);
+  }
+
+  const restBatches: any[] = [
+    { id: 'rtb1', sourceReactorId: 'r1', sourceBatchId: 'rb1', quantity: 12000, agtPercentual: 99.5, phFinal: 1.75, startedAt: '2026-05-14T12:00:00', expectedFinishAt: '2026-05-15T12:00:00', status: 'em_descanso', createdBy: 'operador' },
+  ];
+  for (const rb of restBatches) {
+    run(`INSERT INTO rest_tank_batches (id, source_reactor_id, source_batch_id, quantity, agt_percentual, ph_final, started_at, expected_finish_at, status, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [rb.id, rb.sourceReactorId, rb.sourceBatchId, rb.quantity, rb.agtPercentual, rb.phFinal, rb.startedAt, rb.expectedFinishAt, rb.status, rb.createdBy]);
+  }
+
   ensureDefaultCredentials();
   ensureDefaultSectorChats();
 

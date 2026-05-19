@@ -1,5 +1,5 @@
 import type { Server, Socket } from 'socket.io';
-import { getSessionByToken, queryAll, rowToLote, rowToReator, rowToAnalise, rowToLaudo, rowToTanquePulmao, rowToProcessoLog, run } from './db/index.js';
+import { getSessionByToken, queryAll, rowToLote, rowToReator, rowToAnalise, rowToLaudo, rowToTanquePulmao, rowToProcessoLog, rowToReactorBatch, rowToAcidificationCycle, rowToRestTankBatch, rowToReanalysisRequest, rowToTankPulmaoEntry, rowToTankPulmaoMovement, run } from './db/index.js';
 
 // Sector rooms map — each sector joins its room on connect
 const SECTOR_ROOMS: Record<string, string> = {
@@ -18,7 +18,7 @@ const SECTOR_ROOMS: Record<string, string> = {
 // Notification event types
 export interface NotificationEvent {
   id: string;
-  type: 'truck_arrived' | 'truck_called' | 'analysis_ready' | 'status_changed' | 'weight_complete' | 'ticket_generated' | 'return_to_scale' | 'timer_expired' | 'temp_in_range' | 'ph_alert';
+  type: 'truck_arrived' | 'truck_called' | 'analysis_ready' | 'status_changed' | 'weight_complete' | 'ticket_generated' | 'return_to_scale' | 'timer_expired' | 'temp_in_range' | 'ph_alert' | 'batch_created' | 'batch_complete' | 'acidification_started' | 'acidification_finished' | 'reanalysis_requested' | 'reanalysis_responded' | 'ph_approved' | 'ph_needs_cycle' | 'descanso_started' | 'descanso_finished' | 'tank_entry' | 'tank_exit';
   sector: string;
   title: string;
   message: string;
@@ -221,6 +221,37 @@ export function emitNotification(io: Server, event: NotificationEvent) {
       io.to('sector:laboratorio').emit('notification', event);
       console.log('[Socket] → sent ph_alert to sector:producao, sector:laboratorio');
       break;
+    case 'batch_created':
+    case 'batch_complete':
+    case 'acidification_started':
+    case 'acidification_finished':
+      io.to('sector:producao').emit('notification', event);
+      io.to('sector:gerencia').emit('notification', event);
+      break;
+    case 'reanalysis_requested':
+      io.to('sector:laboratorio').emit('notification', event);
+      io.to('sector:producao').emit('notification', event);
+      io.to('sector:gerencia').emit('notification', event);
+      break;
+    case 'reanalysis_responded':
+    case 'ph_approved':
+    case 'ph_needs_cycle':
+      io.to('sector:producao').emit('notification', event);
+      io.to('sector:laboratorio').emit('notification', event);
+      io.to('sector:gerencia').emit('notification', event);
+      break;
+    case 'descanso_started':
+    case 'descanso_finished':
+      io.to('sector:descanso').emit('notification', event);
+      io.to('sector:producao').emit('notification', event);
+      io.to('sector:gerencia').emit('notification', event);
+      break;
+    case 'tank_entry':
+    case 'tank_exit':
+      io.to('sector:producao').emit('notification', event);
+      io.to('sector:estoque').emit('notification', event);
+      io.to('sector:gerencia').emit('notification', event);
+      break;
   }
 
   // Also broadcast to all clients for any listener that wants global notifications
@@ -240,4 +271,18 @@ export function emitProcessoLogUpdate(io: Server) {
   const data = queryAll('SELECT * FROM processo_log ORDER BY timestamp DESC').map(rowToProcessoLog);
   console.log(`[Socket] Emitting processo_log:updated → ${data.length} entries`);
   io.emit('processo_log:updated', data);
+}
+
+// ─── Production batch emitters ─────────────────────────────────────────────────
+
+export function emitProducaoUpdate(io: Server) {
+  const batches = queryAll('SELECT * FROM reactor_batches ORDER BY created_at DESC').map(rowToReactorBatch);
+  const cycles = queryAll('SELECT * FROM acidification_cycles ORDER BY cycle_number ASC').map(rowToAcidificationCycle);
+  const restBatches = queryAll('SELECT * FROM rest_tank_batches ORDER BY started_at DESC').map(rowToRestTankBatch);
+  const reanalyses = queryAll('SELECT * FROM reactor_reanalysis_requests ORDER BY requested_at DESC').map(rowToReanalysisRequest);
+  const tankEntries = queryAll("SELECT * FROM tank_pulmao_entries WHERE status = 'confirmada' ORDER BY created_at ASC").map(rowToTankPulmaoEntry);
+  const tankMovements = queryAll('SELECT * FROM tank_pulmao_movements ORDER BY created_at DESC').map(rowToTankPulmaoMovement);
+
+  console.log(`[Socket] Emitting producao:updated → ${batches.length} batches, ${cycles.length} cycles, ${restBatches.length} rest batches`);
+  io.emit('producao:updated', { batches, cycles, restBatches, reanalyses, tankEntries, tankMovements });
 }

@@ -18,6 +18,10 @@ import adminRouter from './routes/admin.js';
 import notificationsRouter from './routes/notifications.js';
 import chatRouter from './routes/chat.js';
 import usersRouter from './routes/users.js';
+import producaoRouter from './routes/producao.js';
+import laboratorioRouter from './routes/laboratorio.js';
+import acidCyclesRouter from './routes/acidCycles.js';
+import descansoRouter from './routes/descanso.js';
 
 export interface CreateAppOptions {
   dbPath?: string;
@@ -114,6 +118,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppInst
   app.use('/api/admin/users', usersRouter);
   app.use('/api/notifications', notificationsRouter);
   app.use('/api/chat', chatRouter);
+  app.use('/api/producao', producaoRouter);
+  app.use('/api/laboratorio', laboratorioRouter);
+  app.use('/api/ciclos', acidCyclesRouter);
+  app.use('/api/descanso', descansoRouter);
 
   setupSocket(io);
 

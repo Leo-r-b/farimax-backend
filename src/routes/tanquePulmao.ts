@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { queryAll, queryOne, run, rowToTanquePulmao } from '../db/index.js';
+import { queryAll, queryOne, run, rowToTanquePulmao, rowToTankPulmaoEntry, rowToTankPulmaoMovement, getTankPulmaoComposition } from '../db/index.js';
 import { v4 as uuid } from 'uuid';
-import { emitTanquePulmaoUpdate } from '../socket.js';
+import { emitTanquePulmaoUpdate, emitProducaoUpdate } from '../socket.js';
 import { requireSectors } from '../middleware/auth.js';
 import type { Server } from 'socket.io';
 
@@ -137,6 +137,107 @@ router.post('/consumir', requireSectors('producao', 'tridecanter'), (req, res) =
     volumeRemaining: remaining,
     agtMedioConsumido,
     totalVolumeConsumed,
+  });
+});
+
+// ─── Extended Tank Pulmão endpoints ──────────────────────────────────────────
+
+// GET /api/tanque-pulmao/composicao — Composition with lot-level AGT
+router.get('/composicao', (_req, res) => {
+  const composition = getTankPulmaoComposition();
+  res.json(composition);
+});
+
+// POST /api/tanque-pulmao/entrada-confirmada — Confirm entry after Pesagem 2
+router.post('/entrada-confirmada', requireSectors('balanca', 'producao', 'gerencia'), (req, res) => {
+  const { lotId, quantity, agtPercentual, potentialAcid } = req.body;
+  if (!lotId) return res.status(400).json({ error: 'lotId é obrigatório' });
+  if (!quantity || quantity <= 0) return res.status(400).json({ error: 'Quantidade deve ser positiva' });
+
+  // Check lot exists and has been weighed
+  const lote = queryOne('SELECT * FROM lotes WHERE lot_id = ?', [lotId]);
+  if (!lote) return res.status(404).json({ error: 'Lote não encontrado' });
+  if (lote.status !== 'pesagem_final' && lote.status !== 'descanso' && lote.status !== 'producao') {
+    return res.status(400).json({ error: 'Lote não está em status que permite entrada no tanque pulmão' });
+  }
+
+  const id = `tpe_${uuid().slice(0, 8)}`;
+  const agt = agtPercentual || lote.agt_real || lote.agt_estimado || 0;
+  const acid = potentialAcid || 0;
+
+  run(
+    `INSERT INTO tank_pulmao_entries (id, lot_id, quantity, agt_percentual, potential_acid, entry_date, created_by, status)
+     VALUES (?, ?, ?, ?, ?, datetime('now'), ?, 'confirmada')`,
+    [id, lotId, quantity, agt, acid, req.user?.username || '']
+  );
+
+  // Create movement record
+  const comp = getTankPulmaoComposition();
+  const movId = `tpm_${uuid().slice(0, 8)}`;
+  run(
+    `INSERT INTO tank_pulmao_movements (id, type, quantity, agt_average_used, potential_acid, before_stock, after_stock, before_agt_average, after_agt_average, created_by)
+     VALUES (?, 'entry', ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [movId, quantity, comp.agtAverage, acid, comp.totalQuantity - quantity, comp.totalQuantity, comp.agtAverage, comp.agtAverage, req.user?.username || '']
+  );
+
+  const entry = queryOne('SELECT * FROM tank_pulmao_entries WHERE id = ?', [id]);
+  const io: Server = req.app.get('io');
+  try { emitTanquePulmaoUpdate(io); } catch (e) { console.error('Socket emit error:', e); }
+  res.status(201).json(rowToTankPulmaoEntry(entry));
+});
+
+// POST /api/tanque-pulmao/saida-para-reator — Exit with homogeneous mix (weighted average AGT)
+router.post('/saida-para-reator', requireSectors('producao', 'gerencia'), (req, res) => {
+  const { quantity, destinationReactorId } = req.body;
+  const qty = Number(quantity);
+  if (!qty || qty <= 0) return res.status(400).json({ error: 'Quantidade deve ser positiva' });
+
+  const comp = getTankPulmaoComposition();
+  if (comp.totalQuantity < qty) {
+    return res.status(400).json({ error: `Estoque insuficiente. Disponível: ${comp.totalQuantity} kg, Solicitado: ${qty} kg` });
+  }
+
+  // Create exit movement with weighted average AGT (homogeneous mix, not FIFO)
+  const movId = `tpm_${uuid().slice(0, 8)}`;
+  const agtUsed = comp.agtAverage;
+  const potentialAcidUsed = comp.entries.length > 0
+    ? comp.entries.reduce((sum: number, e: any) => sum + e.potentialAcid * (e.quantity / comp.totalQuantity), 0)
+    : 0;
+  const beforeStock = comp.totalQuantity;
+  const afterStock = beforeStock - qty;
+  const beforeAgt = comp.agtAverage;
+  // After removal, the remaining mix still has the same weighted AGT (homogeneous)
+  const afterAgt = afterStock > 0 ? comp.agtAverage : 0;
+
+  run(
+    `INSERT INTO tank_pulmao_movements (id, type, quantity, agt_average_used, potential_acid, destination_reactor_id, before_stock, after_stock, before_agt_average, after_agt_average, created_by)
+     VALUES (?, 'exit', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [movId, qty, agtUsed, potentialAcidUsed, destinationReactorId || null, beforeStock, afterStock, beforeAgt, afterAgt, req.user?.username || '']
+  );
+
+  // Subtract from tank entries (FIFO from oldest)
+  let remaining = qty;
+  const entries = queryAll("SELECT * FROM tank_pulmao_entries WHERE status = 'confirmada' ORDER BY created_at ASC");
+  for (const entry of entries) {
+    if (remaining <= 0) break;
+    const avail = entry.quantity;
+    if (avail <= 0) continue;
+    if (avail <= remaining) {
+      run('DELETE FROM tank_pulmao_entries WHERE id = ?', [entry.id]);
+      remaining -= avail;
+    } else {
+      run('UPDATE tank_pulmao_entries SET quantity = quantity - ? WHERE id = ?', [remaining, entry.id]);
+      remaining = 0;
+    }
+  }
+
+  const movement = queryOne('SELECT * FROM tank_pulmao_movements WHERE id = ?', [movId]);
+  const io: Server = req.app.get('io');
+  try { emitTanquePulmaoUpdate(io); emitProducaoUpdate(io); } catch (e) { console.error('Socket emit error:', e); }
+  res.json({
+    movement: rowToTankPulmaoMovement(movement),
+    agtUsed: Math.round(agtUsed * 100) / 100,
+    quantityTransferred: qty,
   });
 });
 

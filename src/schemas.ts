@@ -108,6 +108,64 @@ export const resetPasswordSchema = z.object({
   newPassword: z.string().min(8, 'Senha deve ter pelo menos 8 caracteres'),
 });
 
+// ─── Production batch schemas ────────────────────────────────────────────────
+
+export const criarBateladaSchema = z.object({
+  reactorId: z.string().min(1, 'Reactor ID is required'),
+});
+
+export const adicionarTanquePulmaoSchema = z.object({
+  quantity: z.number().positive('Quantity must be positive'),
+});
+
+export const atualizarTemperaturaSchema = z.object({
+  temperature: z.number().min(0, 'Temperature must be non-negative'),
+});
+
+export const iniciarAcidificacaoSchema = z.object({
+  cycleId: z.string().min(1, 'Cycle ID is required'),
+});
+
+export const enviarDescansoSchema = z.object({
+  quantity: z.number().positive('Quantity must be positive'),
+  phFinal: z.number().optional(),
+  agtPercentual: z.number().optional(),
+});
+
+// ─── Laboratory reanalysis schemas ──────────────────────────────────────────
+
+export const responderReanaliseSchema = z.object({
+  phMeasured: z.number().min(0).max(14, 'pH must be 0-14'),
+  acidificationMinutes: z.number().int().min(0).optional(),
+  observation: z.string().optional(),
+});
+
+export const phPosCicloSchema = z.object({
+  phAfter: z.number().min(0).max(14, 'pH must be 0-14'),
+  observation: z.string().optional(),
+});
+
+// ─── Tank Pulmão extended schemas ───────────────────────────────────────────
+
+export const entradaConfirmadaSchema = z.object({
+  lotId: z.string().min(1, 'Lot ID is required'),
+  quantity: z.number().positive('Quantity must be positive'),
+  agtPercentual: z.number().min(0).max(100).optional().default(0),
+  potentialAcid: z.number().optional().default(0),
+});
+
+export const saidaParaReatorSchema = z.object({
+  quantity: z.number().positive('Quantity must be positive'),
+  destinationReactorId: z.string().min(1, 'Destination reactor ID is required'),
+});
+
+// ─── Acidification cycle schemas ────────────────────────────────────────────
+
+export const finalizarCicloSchema = z.object({
+  phAfter: z.number().min(0).max(14, 'pH must be 0-14'),
+  observation: z.string().optional(),
+});
+
 // ─── Param schemas ──────────────────────────────────────────────────────────
 
 export const nodeIdParamSchema = z.object({
