@@ -30,7 +30,7 @@ router.get('/bateladas', (_req, res) => {
 // GET /api/producao/reatores/:id/batelada-ativa
 router.get('/reatores/:id/batelada-ativa', (req, res) => {
   const { id } = req.params;
-  const row = queryOne('SELECT * FROM reactor_batches WHERE reactor_id = ? AND status NOT IN (?,?,?,?,?)', [id, 'concluido', 'vazio']);
+  const row = queryOne('SELECT * FROM reactor_batches WHERE reactor_id = ? AND status != ?', [id, 'concluido']);
   if (!row) return res.json(null);
   const batch = rowToReactorBatch(row);
   const srcs = queryAll('SELECT * FROM reactor_batch_sources WHERE batch_id = ?', [batch.id]);
@@ -44,7 +44,7 @@ router.post('/reatores/:id/criar-batelada', requireSectors('producao', 'gerencia
   const reator = queryOne('SELECT * FROM reatores WHERE num = ?', [reactorId]);
   if (!reator) return res.status(404).json({ error: 'Reator não encontrado' });
 
-  const existing = queryOne('SELECT * FROM reactor_batches WHERE reactor_id = ? AND status NOT IN (?,?,?,?,?)', [reactorId, 'concluido', 'vazio']);
+  const existing = queryOne('SELECT * FROM reactor_batches WHERE reactor_id = ? AND status != ?', [reactorId, 'concluido']);
   if (existing) return res.status(400).json({ error: 'Reator já possui batelada ativa' });
 
   const id = `rb_${uuid().slice(0, 8)}`;
@@ -69,7 +69,7 @@ router.post('/reatores/:id/adicionar-tanque-pulmao', requireSectors('producao', 
 
   if (!qty || qty <= 0) return res.status(400).json({ error: 'Quantidade deve ser positiva' });
 
-  const batch = queryOne('SELECT * FROM reactor_batches WHERE reactor_id = ? AND status NOT IN (?,?,?,?,?)', [reactorId, 'concluido', 'vazio']);
+  const batch = queryOne('SELECT * FROM reactor_batches WHERE reactor_id = ? AND status != ?', [reactorId, 'concluido']);
   if (!batch) return res.status(400).json({ error: 'Reator não possui batelada ativa' });
   if (batch.status !== 'vazio' && batch.status !== 'carregando') {
     return res.status(400).json({ error: `Batelada está em status '${batch.status}', não pode receber mais carga` });
@@ -166,7 +166,7 @@ router.post('/reatores/:id/adicionar-tanque-pulmao', requireSectors('producao', 
 // POST /api/producao/reatores/:id/marcar-completo
 router.post('/reatores/:id/marcar-completo', requireSectors('producao', 'gerencia'), (req, res) => {
   const reactorId = req.params.id;
-  const batch = queryOne('SELECT * FROM reactor_batches WHERE reactor_id = ? AND status NOT IN (?,?,?,?,?)', [reactorId, 'concluido', 'vazio']);
+  const batch = queryOne('SELECT * FROM reactor_batches WHERE reactor_id = ? AND status != ?', [reactorId, 'concluido']);
   if (!batch) return res.status(400).json({ error: 'Reator não possui batelada ativa' });
   if (batch.status !== 'carregando') return res.status(400).json({ error: 'Batelada deve estar em status carregando' });
 
@@ -184,7 +184,7 @@ router.patch('/reatores/:id/temperatura', requireSectors('producao', 'gerencia')
   const { temperature } = req.body;
   if (typeof temperature !== 'number') return res.status(400).json({ error: 'Temperatura inválida' });
 
-  const batch = queryOne('SELECT * FROM reactor_batches WHERE reactor_id = ? AND status NOT IN (?,?,?,?,?)', [reactorId, 'concluido', 'vazio']);
+  const batch = queryOne('SELECT * FROM reactor_batches WHERE reactor_id = ? AND status != ?', [reactorId, 'concluido']);
   if (!batch) return res.status(400).json({ error: 'Reator não possui batelada ativa' });
 
   run('UPDATE reactor_batches SET current_temperature = ? WHERE id = ?', [temperature, batch.id]);
@@ -200,7 +200,7 @@ router.patch('/reatores/:id/temperatura', requireSectors('producao', 'gerencia')
 // POST /api/producao/reatores/:id/iniciar-aquecimento
 router.post('/reatores/:id/iniciar-aquecimento', requireSectors('producao', 'gerencia'), (req, res) => {
   const reactorId = req.params.id;
-  const batch = queryOne('SELECT * FROM reactor_batches WHERE reactor_id = ? AND status NOT IN (?,?,?,?,?)', [reactorId, 'concluido', 'vazio']);
+  const batch = queryOne('SELECT * FROM reactor_batches WHERE reactor_id = ? AND status != ?', [reactorId, 'concluido']);
   if (!batch) return res.status(400).json({ error: 'Reator não possui batelada ativa' });
   if (batch.status !== 'completo') return res.status(400).json({ error: 'Batelada deve estar completa para iniciar aquecimento' });
 
@@ -216,7 +216,7 @@ router.post('/reatores/:id/iniciar-aquecimento', requireSectors('producao', 'ger
 // POST /api/producao/reatores/:id/iniciar-acidificacao
 router.post('/reatores/:id/iniciar-acidificacao', requireSectors('producao', 'gerencia'), (req, res) => {
   const reactorId = req.params.id;
-  const batch = queryOne('SELECT * FROM reactor_batches WHERE reactor_id = ? AND status NOT IN (?,?,?,?,?)', [reactorId, 'concluido', 'vazio']);
+  const batch = queryOne('SELECT * FROM reactor_batches WHERE reactor_id = ? AND status != ?', [reactorId, 'concluido']);
   if (!batch) return res.status(400).json({ error: 'Reator não possui batelada ativa' });
   if (batch.current_temperature < 80) return res.status(400).json({ error: 'Temperatura deve ser ≥ 80°C para iniciar acidificação' });
 
@@ -242,7 +242,7 @@ router.post('/reatores/:id/iniciar-acidificacao', requireSectors('producao', 'ge
 // POST /api/producao/reatores/:id/enviar-descanso
 router.post('/reatores/:id/enviar-descanso', requireSectors('producao', 'gerencia'), (req, res) => {
   const reactorId = req.params.id;
-  const batch = queryOne('SELECT * FROM reactor_batches WHERE reactor_id = ? AND status NOT IN (?,?,?,?,?)', [reactorId, 'concluido', 'vazio']);
+  const batch = queryOne('SELECT * FROM reactor_batches WHERE reactor_id = ? AND status != ?', [reactorId, 'concluido']);
   if (!batch) return res.status(400).json({ error: 'Reator não possui batelada ativa' });
   if (batch.status !== 'aprovado') return res.status(400).json({ error: 'Batelada deve ter pH aprovado para enviar ao descanso' });
 
@@ -275,7 +275,7 @@ router.post('/reatores/:id/enviar-descanso', requireSectors('producao', 'gerenci
 // GET /api/producao/reatores/:id/ciclos
 router.get('/reatores/:id/ciclos', (req, res) => {
   const reactorId = req.params.id;
-  const batch = queryOne('SELECT * FROM reactor_batches WHERE reactor_id = ? AND status NOT IN (?,?,?,?,?)', [reactorId, 'concluido', 'vazio']);
+  const batch = queryOne('SELECT * FROM reactor_batches WHERE reactor_id = ? AND status != ?', [reactorId, 'concluido']);
   if (!batch) return res.json([]);
   const cycles = queryAll('SELECT * FROM acidification_cycles WHERE batch_id = ? ORDER BY cycle_number ASC', [batch.id]);
   res.json(cycles.map(rowToAcidificationCycle));
