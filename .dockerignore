@@ -1,0 +1,11 @@
+node_modules
+npm-debug.log
+npm-debug.log.*
+data
+uploads
+.env
+.env.production
+.git
+dist
+*.db
+*.sqbpro
